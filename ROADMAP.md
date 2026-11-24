@@ -9,7 +9,7 @@
 
 | Phase | Description | Status |
 | :--- | :--- | :--- |
-| **Phase 0** | GitHub Repository & Daily Workflow Setup | 🟡 In Progress |
+| **Phase 0** | GitHub Repository & Daily Workflow Setup | 🟢 Completed |
 | **Phase 1** | Core API & Local MSSQL (C#, EF Core) | ⚪ Pending |
 | **Phase 2** | Enterprise Web Dashboard (Frontend) | ⚪ Pending |
 | **Phase 3** | Developer CLI (`dbm` with Spectre.Console) | ⚪ Pending |
@@ -24,9 +24,9 @@
 - [x] Select repository visibility (`Public` under `veera-bharath`)
 - [x] Create comprehensive `.gitignore` (.NET, Visual Studio, Angular, MSSQL, OS files)
 - [x] Create local `ROADMAP.md` progress tracker
-- [ ] Initialize local Git repository (`git init -b main`)
-- [ ] Create initial commit
-- [ ] Create and push to public GitHub repository (`veera-bharath/DbScriptManager`)
+- [x] Initialize local Git repository (`git init -b main`)
+- [x] Create initial commit
+- [x] Create and push to public GitHub repository ([veera-bharath/DbScriptManager](https://github.com/veera-bharath/DbScriptManager))
 
 ---
 
