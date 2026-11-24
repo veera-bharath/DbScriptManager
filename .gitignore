@@ -1,0 +1,59 @@
+# ==========================================
+# .gitignore for DbScriptManager
+# .NET / Visual Studio / Node / Angular / MSSQL
+# ==========================================
+
+# Visual Studio & Build Outputs
+bin/
+obj/
+out/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# .NET Core & EF Core
+project.lock.json
+project.fragment.lock.json
+artifacts/
+*.nupkg
+*.snupkg
+*.DotSettings.user
+
+# Node / Angular Frontend
+node_modules/
+dist/
+.angular/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Database & Log Files
+*.mdf
+*.ldf
+*.ndf
+*.bak
+*.log
+
+# Sensitive Local Settings
+appsettings.Production.json
+*.local.json
+
+# Operating System Files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Temporary Test Files
+*.tmp
+clipboard_image.png
