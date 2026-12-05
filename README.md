@@ -3,7 +3,6 @@
 Internal tool for organizing SQL scripts per **Project → Release → Database**, keeping them in execution order, and bundling them into one deployable `.sql` file. It only stores script text; it never connects to the projects' databases.
 
 - Design: [docs/DESIGN.md](docs/DESIGN.md) · Deployment runbook: [docs/DEPLOY.md](docs/DEPLOY.md)
-- Original browser-only app: [legacy/](legacy/)
 - Clean Architecture layered solution (`Registrations/`, `I…Services`, `IUnitOfWork`, POST action routes with `ResponseModel`).
 
 ## Status
@@ -30,7 +29,6 @@ DbScriptManager.Frontend/             Angular 22 app
 DbScriptManager.Application.Tests/    service tests (xUnit + Moq)
 DbScriptManager.Api.IntegrationTests/ API tests against a throwaway LocalDB database
 deploy/                               publish.ps1 (package), install.ps1 (server), sql/ (one-time database + logins)
-legacy/                               original HTML/JS app
 ```
 
 ## Running locally
