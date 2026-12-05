@@ -1,10 +1,8 @@
-# DbScriptManager Enterprise — Design
-
-Status: Draft · 2026-11-27
+# DbScriptManager — Design
 
 ## 1. Goal
 
-**Scope:** internal development tool, hosted on the team's local test servers. It **stores and organizes** SQL scripts per project and release. It never connects to or runs anything against the projects' actual databases. Script content is just text to this app.
+**Scope:** development tool for storing and organizing SQL scripts per project and release. It never connects to or runs anything against the projects' actual databases. Script content is just text to this app.
 
 Rebuild the browser-only DbScriptManager (IndexedDB, vanilla JS) as a multi-user application:
 
@@ -62,9 +60,8 @@ DbScriptManager/
 ├── DbScriptManager.Frontend/            # Angular workspace (builds into DbScriptManager.Api/wwwroot)
 ├── DbScriptManager.Application.Tests/   # service tests: Moq + in-memory IUnitOfWork
 ├── DbScriptManager.Api.IntegrationTests/# real API against a throwaway LocalDB database per test class
-├── (phase 3) DbScriptManager.Mcp/       # MCP tool classes (adapters → Application services)
-├── docs/DESIGN.md
-└── legacy/                              # original HTML/JS app
+├── DbScriptManager.Mcp/                 # MCP tool classes (adapters → Application services)
+└── docs/DESIGN.md
 ```
 
 Dependencies: `SharedKernel ← all`, `Domain ← Application ← Infrastructure`, `Api → Application + Infrastructure`.
@@ -180,7 +177,7 @@ Connecting Claude Code:
 
 ## 7. Angular frontend
 
-- Angular 22 (in `DbScriptManager.Frontend`). Runs on Node 24+ (see §11). Standalone components, signals, built-in control flow, zoneless change detection, Vitest unit tests.
+- Angular 22 (in `DbScriptManager.Frontend`). Runs on Node 24+. Standalone components, signals, built-in control flow, zoneless change detection, Vitest unit tests.
 - UI kit: **Angular Material 3 + CDK**. CDK `DragDrop` replaces the hand-written drag-and-drop. Icons come from the self-hosted Material Symbols font, with no CDN, so the app works on the internal network.
 - SQL editing: **CodeMirror 6** (SQL highlighting, line numbers, one-dark theme in dark mode). It was chosen over Monaco because it bundles cleanly without web-worker/asset setup.
 - API types are **generated** from the Swagger document with `openapi-typescript` (`npm run api:fetch && npm run api:types` → `src/app/core/api/schema.d.ts`). Thin hand-written wrappers per controller (`services/*.api.ts`) call `ApiClient.call(action, body)`, which unwraps `ResponseModel.output` or throws `ApiError` with the server message and field errors.
@@ -251,9 +248,9 @@ Two ways in, both ending in the same `ClaimsPrincipal` (user id, user name, role
 
 ## 9. Hosting and operations
 
-- **Test server:** API published as a framework-dependent `net10.0` app (the Hosting Bundle provides the runtime; `web.config` starts it with `dotnet DbScriptManager.Api.dll`), hosted in **IIS** (ASP.NET Core Module V2, in-process hosting, own app pool with "No Managed Code"; HTTPS binding with the server's SSL certificate). Requires the ASP.NET Core 10 Hosting Bundle on the server. The built Angular app is served by the API from `wwwroot`, so there's one URL and no CORS.
-- **Database:** a dedicated `DbScriptManager` database on **SQL Server** (`<server>\<instance>`, SQL Server 2019+). Dev machines use LocalDB. It is completely separate from the projects' own databases. The app connects with a dedicated **SQL login** (username + password) that has `db_datareader`/`db_datawriter` only. Migrations run with a separate SQL login that has `db_owner`.
-- **Configuration on the test server:** secrets are set as **IIS environment variables** for the site (IIS Manager → site → Configuration Editor → `system.webServer/aspNetCore` → `environmentVariables`). Setting them at that level stores them in `applicationHost.config`, not in the deployed `web.config`, so they survive redeploys and aren't in the publish output. ASP.NET Core reads them through its normal configuration, using `__` as the section separator:
+- **Hosting:** API published as a framework-dependent `net10.0` app (`web.config` starts it with `dotnet DbScriptManager.Api.dll` under IIS ASP.NET Core Module V2, in-process hosting, app pool set to "No Managed Code"). The built Angular app is served by the API from `wwwroot`, so there is one origin and no CORS.
+- **Database:** a dedicated `DbScriptManager` database on SQL Server (SQL Server 2019+). Dev machines use LocalDB. It is completely separate from the projects' own databases. At runtime the app connects with least-privilege permissions (`db_datareader`/`db_datawriter` only); schema migrations run separately with elevated rights.
+- **Configuration:** secrets are never stored in `appsettings*.json` or source control—use `dotnet user-secrets` locally and environment variables in hosted environments (using `__` as the section separator):
 
   | Variable | Value |
   |---|---|
@@ -264,33 +261,17 @@ Two ways in, both ending in the same `ClaimsPrincipal` (user id, user name, role
   | `Auth__BootstrapAdmin__UserName` / `Auth__BootstrapAdmin__Password` | used only on first start when there are no users; can be removed afterwards |
 
   On startup the API validates that the connection string and signing key are present (`ValidateOnStart`) and refuses to start with a clear log message if not.
-- **Migrations on deploy:** `publish.ps1` generates an idempotent `migrate.sql`; `install.ps1` runs it with `sqlcmd -I` (filtered indexes need `QUOTED_IDENTIFIER ON`) as the `db_owner` deploy login, whose password is asked for at install time. The running app never has schema rights.
-- **Backups:** the regular SQL Server backup on the test server.
-- **Logging:** the built-in logger. On IIS, warnings and errors (including unhandled errors with their `errorId`) go to the Windows Event Log; `web.config` stdout logging can be switched on temporarily for start-up failures. A `/health` endpoint checks database connectivity.
-- **Deploying a new version:** `deploypublish.ps1` (Angular build, tests, `dotnet publish` with `FolderProfile`, `migrate.sql`, zip) on a dev machine, then `deployinstall.ps1` on the server (`app_offline.htm`, migrate, mirror files, back online, `/health`). Step-by-step runbook, one-time IIS/SQL setup and troubleshooting: [DEPLOY.md](DEPLOY.md). CI/CD is optional.
+- **Migrations:** EF Core idempotent migration scripts (`dotnet ef migrations script --idempotent`) allow schema updates to be applied safely with `sqlcmd -I` (filtered indexes require `QUOTED_IDENTIFIER ON`) before starting the updated app.
+- **Logging & health:** built-in ASP.NET Core logging (Windows Event Log on IIS, optional `web.config` stdout logging for startup failures) and a `/health` endpoint that checks database connectivity.
 - **Local dev:** `dotnet run` for the API (LocalDB by default) and `ng serve` with a proxy to the API. Docker isn't required.
 
-## 10. Delivery phases
-
-1. ✅ **Foundation:** solution skeleton, Domain + EF model + first migration, **users + JWT login/refresh + bootstrap admin**, CRUD for projects/releases/databases/scripts, reorder, bundle endpoint. Integration tests (including auth).
-2. ✅ **Frontend parity:** Angular login page + interceptor + guard, then features matching today's app (navigation, drag reorder, viewer/editor, copy all, download, theme). Legacy JSON import.
-3. ✅ **MCP:** API keys (`/account/api-keys` page + `X-Api-Key` auth handler), read, write and delete tools, `find` by name, script search and history. Round-trip tests with the official MCP client.
-. ✅ **Project permissions:** per-user Create/Read/Update/Delete per project, edited in the user dialog; projects without Read are hidden everywhere (web, API, MCP).
-
-## 11. Environment notes
-
-- .NET SDK 10+ (including 11 with roll-forward) and ASP.NET Core 10.0 runtime.
-- Node 24+ for the Angular frontend (`DbScriptManager.Frontend`).
-- `sqlcmd` and SQL Server (e.g. `<server>\<instance>`) on the server; LocalDB for local development.
-- Hosting target: IIS, HTTPS with an SSL certificate.
-
-## 12. Decisions
+## 10. Key decisions
 
 | Topic | Decision |
 |---|---|
-| Hosting | IIS, HTTPS with SSL certificate |
-| Database | `DbScriptManager` on SQL Server (`<server>\<instance>`), SQL login (username + password) |
-| Secrets | IIS environment variables on the server; user-secrets on dev machines |
+| Hosting | Single origin (API serves Angular `wwwroot`), IIS or Kestrel over HTTPS |
+| Database | Dedicated `DbScriptManager` SQL Server database (LocalDB in development) |
+| Secrets | Environment variables in hosted environments; `dotnet user-secrets` locally |
 | App login | JWT (username + password accounts in the app) |
 | MCP auth | Personal API keys (`X-Api-Key`) |
 | Release completion | "Complete" / "Reopen" buttons, ReleaseManager or Admin only; not available via MCP |

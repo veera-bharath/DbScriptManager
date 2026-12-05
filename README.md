@@ -1,41 +1,45 @@
 # DbScriptManager
 
-Internal tool for organizing SQL scripts per **Project → Release → Database**, keeping them in execution order, and bundling them into one deployable `.sql` file. It only stores script text; it never connects to the projects' databases.
+Organize, version, and bundle SQL deployment scripts per **Project → Release → Target Database** with execution ordering, revision history, audit logs, per-project permissions, and an integrated MCP server. It stores and bundles script text only—it never connects to your target databases.
 
-- Design: [docs/DESIGN.md](docs/DESIGN.md) · Deployment runbook: [docs/DEPLOY.md](docs/DEPLOY.md)
-- Clean Architecture layered solution (`Registrations/`, `I…Services`, `IUnitOfWork`, POST action routes with `ResponseModel`).
+Architecture notes: [docs/DESIGN.md](docs/DESIGN.md)
 
-## Status
+## Features
 
-| Phase | Scope | State |
-|---|---|---|
-| 1 | Backend: data model, JWT login, CRUD, ordering, bundle, release Complete/Reopen, user admin | ✅ done |
-| 2 | Angular frontend, legacy JSON import | ✅ done |
-| 3 | MCP server + personal API keys | ✅ done |
-| 4 | Script history (diff, restore), audit log, IIS publish/install scripts + runbook | ✅ done |
-| 5 | Project permissions: per-user Create / Read / Update / Delete per project | ✅ done |
+- **Structured script organization:** Manage scripts under **Project → Release → Target Database** with drag-and-drop ordering, moving scripts between databases, and exporting or copying a single ordered `.sql` bundle.
+- **Release lifecycle:** Releases start as `Draft` and can be marked `Completed` (or reopened) by a `ReleaseManager` or `Admin`. Completed releases are frozen and reject all edits, reorders, restores, and deletes.
+- **Revision history & diffs:** Every script content, name, or description change creates a revision with side-by-side diffing and one-click restore in `Draft` releases.
+- **Audit log:** Tracks `Created`, `Updated`, and `Deleted` actions with actor and source attribution (`Ui`, `Api`, `Mcp`, `System`).
+- **Role & per-project permissions:** JWT authentication with refresh tokens, roles (`User`, `ReleaseManager`, `Admin`), and per-user `Create` / `Read` / `Update` / `Delete` access per project.
+- **MCP server for AI assistants:** Streamable HTTP MCP endpoint at `/mcp` authenticated via personal API keys (`X-Api-Key`), enforcing the same permissions, concurrency, and audit rules as the web app.
 
 ## Layout
 
-```
+```text
 DbScriptManager.sln
-DbScriptManager.SharedKernel/         request/response models, ResponseModel, shared enums
+DbScriptManager.SharedKernel/         request/response DTOs, ResponseModel, shared enums & limits
 DbScriptManager.Domain/               entities, constants, domain exceptions
 DbScriptManager.Application/          I…Services + …Services per feature, IUnitOfWork/IRepository, mapping
-DbScriptManager.Infrastructure/       EF Core (ApplicationDBContext, EFRepository, UnitOfWork, migrations), JWT, API-key auth, password hashing
-DbScriptManager.Mcp/                  MCP tools for AI assistants (call the same Application services)
-DbScriptManager.Api/                  Controllers/V1, Registrations/, AppExceptionHandler; hosts /mcp; serves the Angular build from wwwroot
-DbScriptManager.Frontend/             Angular 22 app
-DbScriptManager.Application.Tests/    service tests (xUnit + Moq)
-DbScriptManager.Api.IntegrationTests/ API tests against a throwaway LocalDB database
-deploy/                               publish.ps1 (package), install.ps1 (server), sql/ (one-time database + logins)
+DbScriptManager.Infrastructure/       EF Core (ApplicationDBContext, UnitOfWork, migrations), JWT, API-key auth, password hashing
+DbScriptManager.Mcp/                  MCP tools calling Application services
+DbScriptManager.Api/                  Controllers/V1, Registrations/, AppExceptionHandler; hosts /mcp and serves Angular from wwwroot
+DbScriptManager.Frontend/             Angular 22 + Angular Material + CodeMirror 6 app
+DbScriptManager.Application.Tests/    unit tests (xUnit + Moq)
+DbScriptManager.Api.IntegrationTests/ API & MCP integration tests against LocalDB
+docs/                                 architecture & design documentation
 ```
 
 ## Running locally
 
-Requirements: .NET SDK 10+, SQL Server / LocalDB, Node 24+.
+### Prerequisites
 
-One-time secrets (stored in your user profile, never in the repo):
+- [.NET SDK 10+](https://dotnet.microsoft.com/download)
+- SQL Server or SQL Server LocalDB
+- [Node.js 24+](https://nodejs.org/)
+
+### 1. Configure user secrets
+
+Secrets are stored in your local user-secrets profile and never committed to source control:
 
 ```powershell
 cd DbScriptManager.Api
@@ -45,92 +49,109 @@ dotnet user-secrets set "Auth:BootstrapAdmin:UserName" "admin"
 dotnet user-secrets set "Auth:BootstrapAdmin:Password" "<at least 10 characters>"
 ```
 
-**Option A: one process (like the test server)**
+You can generate a 32-byte base64 signing key in PowerShell with:
 
 ```powershell
-cd DbScriptManager.Frontend; npm install; npm run build; cd ..
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+### 2. Start the app
+
+**Option A: Single process (API serves built Angular app)**
+
+```powershell
+cd DbScriptManager.Frontend
+npm install
+npm run build
+cd ..
 dotnet run --project DbScriptManager.Api --launch-profile https
 ```
 
 Open `https://localhost:7180`.
 
-**Option B: frontend with live reload**
+**Option B: Frontend with live reload**
 
 ```powershell
-dotnet run --project DbScriptManager.Api --launch-profile https     # terminal 1
-cd DbScriptManager.Frontend; npm start                              # terminal 2
+# Terminal 1 (API)
+dotnet run --project DbScriptManager.Api --launch-profile https
+
+# Terminal 2 (Angular dev server, proxies /v1 to https://localhost:7180)
+cd DbScriptManager.Frontend
+npm install
+npm start
 ```
 
-Open `http://localhost:4200`. `/v1` calls are proxied to the API.
+Open `http://localhost:4200`.
 
-- In Development the LocalDB database `DbScriptManager` is created and migrated on startup.
-- On an empty database the bootstrap admin is created. Its password must be changed at first sign-in.
-- Swagger UI: `https://localhost:7180/swagger` (Development only). Health: `/health`.
+- In `Development`, EF Core migrations run automatically on startup when `Database:MigrateOnStartup` is `true` (configured in `DbScriptManager.Api/appsettings.Development.json`).
+- When the `Users` table is empty, the bootstrap admin account from `Auth:BootstrapAdmin` is created (`MustChangePassword` is enforced on first sign-in).
+- **Swagger UI:** `https://localhost:7180/swagger` (`Development` only)
+- **Health check:** `https://localhost:7180/health`
 
 ## AI assistants (MCP)
 
-The API hosts an MCP server at `/mcp` (Streamable HTTP). An assistant such as Claude Code can then browse, search, add, edit and reorder scripts as you, under the same rules as the web app.
+The API exposes a Streamable HTTP MCP server at `/mcp`.
 
-1. In the web app: user menu → **API keys (AI assistants)** → **New key**. Copy the command it shows (the key is shown only once).
-2. Run it, e.g.
+1. Sign in to the web app, open the user menu → **API keys (AI assistants)** → **New key**, and copy the generated command (the key is shown only once).
+2. Register the MCP server in your client, for example:
 
    ```powershell
-   claude mcp add --transport http dbscripts https://<server>/mcp --header "X-Api-Key: dsm_..."
+   claude mcp add --transport http dbscripts https://localhost:7180/mcp --header "X-Api-Key: dsm_..."
    ```
 
-3. Ask things like *"In E-Commerce/Release 2.4.0/AuthDB, add a script that adds an Email column to Users, before the seed script"*.
+3. Available tools:
+   - **Browse & read:** `list_projects`, `list_releases`, `list_databases`, `list_scripts`, `get_script`, `find`, `search_scripts`, `get_bundle`, `get_script_history`, `get_script_revision`
+   - **Create & edit:** `create_project`, `create_release`, `create_database`, `create_script`, `update_script`, `restore_script_revision`, `reorder_scripts`, `move_script`
+   - **Delete** (can be disabled via `Mcp:AllowDestructiveTools=false`): `delete_script`, `delete_database`, `delete_release`
 
-Tools: `list_projects`, `list_releases`, `list_databases`, `list_scripts`, `get_script`, `find` (by names), `search_scripts`, `get_bundle`, `get_script_history`, `get_script_revision`, `create_project/release/database/script`, `update_script`, `restore_script_revision`, `reorder_scripts`, `move_script`, and (destructive, can be disabled with `Mcp:AllowDestructiveTools=false`) `delete_script/database/release`. Completed releases are read-only, and there's no tool to complete or reopen a release. Every change is recorded with your name and source `Mcp`.
+Completed releases are read-only, releases cannot be completed or reopened via MCP, and all MCP mutations are audited with source `Mcp`.
 
 ## Tests
 
 ```powershell
-dotnet test DbScriptManager.sln                                                  # 90 service + 39 API/MCP tests
-cd DbScriptManager.Frontend; npx ng test --watch=false                           # Angular unit tests
+# .NET unit & integration tests (requires LocalDB for Api.IntegrationTests)
+dotnet test DbScriptManager.sln
+
+# Angular unit tests (Vitest)
+cd DbScriptManager.Frontend
+npx ng test --watch=false
 ```
 
-## After changing the API
+## API
 
-Regenerate the frontend's TypeScript types from Swagger (API running locally):
+Every REST endpoint uses `POST /v1/<Controller>/<Action>` with a JSON body and returns a `ResponseModel` (`success`, `message`, `responseCode`, `output`, `errorId`, `errors`). Updates include `audit.version` (`RowVersion`) for optimistic concurrency and return `409 Conflict` when stale. Callers authenticate with a JWT (`Authorization: Bearer`) or a personal API key (`X-Api-Key`).
+
+When API contracts change, regenerate the frontend's TypeScript types from Swagger while the API is running locally:
 
 ```powershell
-cd DbScriptManager.Frontend; npm run api:fetch; npm run api:types
+cd DbScriptManager.Frontend
+npm run api:fetch
+npm run api:types
 ```
 
 ## Configuration
 
 | Key | Purpose |
 |---|---|
-| `ConnectionStrings:DefaultConnection` | App database (SQL login with read/write only on the server) |
-| `Auth:Jwt:SigningKey` | Base64, ≥ 32 bytes. Startup fails if missing or too short |
-| `Auth:Jwt:Issuer` / `Audience` | Default `DbScriptManager` |
-| `Auth:Tokens:AccessTokenMinutes` / `RefreshTokenDays` | Default 30 / 7 |
-| `Auth:BootstrapAdmin:UserName` / `Password` | Only used while the Users table is empty |
-| `Auth:LoginAttemptsPerMinute` | Per-IP limit on login/refresh, default 10 |
-| `Database:MigrateOnStartup` | `true` only in Development |
-| `Mcp:AllowDestructiveTools` | Default `true`; `false` removes the MCP delete tools |
+| `ConnectionStrings:DefaultConnection` | SQL Server / LocalDB connection string (required at startup) |
+| `Auth:Jwt:SigningKey` | Base64-encoded key, ≥ 32 bytes (required at startup) |
+| `Auth:Jwt:Issuer` / `Audience` | JWT issuer and audience (default `DbScriptManager`) |
+| `Auth:Tokens:AccessTokenMinutes` / `RefreshTokenDays` | Token lifetimes (default `30` / `7`) |
+| `Auth:BootstrapAdmin:UserName` / `Password` | Initial admin account seeded only while the `Users` table is empty |
+| `Auth:LoginAttemptsPerMinute` | Per-IP rate limit on login and refresh endpoints (default `10`) |
+| `Database:MigrateOnStartup` | Runs EF Core migrations on startup when `true` (`true` in `Development`, `false` in `appsettings.json`) |
+| `Mcp:AllowDestructiveTools` | Enables/disables MCP delete tools (default `true`) |
 
-On the IIS test server these are IIS environment variables (`__` instead of `:`, e.g. `ConnectionStrings__DefaultConnection`); see DESIGN.md §9.
+For environment-variable configuration, replace `:` with `__` (for example, `ConnectionStrings__DefaultConnection`).
 
 ## Database migrations
 
 ```powershell
 dotnet tool restore
-# add a migration after changing the model
+
+# Add a migration after updating the EF Core model
 dotnet ef migrations add <Name> --project DbScriptManager.Infrastructure --startup-project DbScriptManager.Api --output-dir Persistence/Migrations
-# script for the test server (run with the db_owner login)
+
+# Generate an idempotent SQL migration script
 dotnet ef migrations script --idempotent --project DbScriptManager.Infrastructure --startup-project DbScriptManager.Api -o migrate.sql
 ```
-
-## API
-
-POST-action RPC style: every call is `POST /v1/<Controller>/<Action>` with a JSON body, and every reply is a `ResponseModel` (`success`, `message`, `responseCode`, `output`, `errorId`, `errors`). See Swagger or DESIGN.md §5 for the list. Updates send back the `audit.version` they last read; a stale version returns 409. Callers sign in with a JWT (`Authorization: Bearer`, from `Auth/Login`) or a personal API key (`X-Api-Key`). The web client sends `X-Client: web` so its changes are recorded with source `Ui`.
-
-## Deploying to IIS
-
-```powershell
-.\deploy\publish.ps1     # dev machine: Angular build, tests, publish, idempotent migrate.sql → artifacts\DbScriptManager-<timestamp>.zip
-.\install.ps1 -Package <zip> -SitePath D:\Sites\DbScriptManager -SqlServer "<server>\<instance>" -DeployLogin dsm_deploy -HealthUrl https://<server>/health   # on the server
-```
-
-One-time IIS and SQL setup, environment variables, rollback and troubleshooting: [docs/DEPLOY.md](docs/DEPLOY.md).

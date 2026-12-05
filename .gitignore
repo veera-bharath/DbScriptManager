@@ -8,3 +8,5 @@ dist/
 .angular/
 DbScriptManager.Api/wwwroot/
 artifacts/
+deploy/
+docs/DEPLOY.md
