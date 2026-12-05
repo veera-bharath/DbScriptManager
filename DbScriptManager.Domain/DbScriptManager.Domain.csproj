@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\DbScriptManager.SharedKernel\DbScriptManager.SharedKernel.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="DbScriptManager.SharedKernel.Shared" />
+  </ItemGroup>
+</Project>
